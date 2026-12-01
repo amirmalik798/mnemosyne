@@ -961,11 +961,13 @@ button:focus-visible, a:focus-visible, summary:focus-visible {
   background: var(--panel-2);
 }
 .note-search-panel {
-  position: absolute;
-  z-index: 90;
-  top: calc(100% + 9px);
-  right: 0;
-  width: min(390px, calc(100vw - 30px));
+  position: fixed;
+  z-index: 1000;
+  top: auto;
+  left: auto;
+  right: auto;
+  width: 390px;
+  max-width: calc(100vw - 24px);
   box-sizing: border-box;
   display: flex;
   align-items: center;
@@ -1041,3 +1043,43 @@ button:focus-visible, a:focus-visible, summary:focus-visible {
     width: min(360px, calc(100vw - 24px));
   }
 }
+
+/* Clear, consistent link affordances in create, edit and read views. */
+.mnemosyne-app .tiptap-content a.note-link {
+  color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 19%, transparent);
+  border-bottom: 2px solid color-mix(in srgb, var(--blue) 82%, transparent);
+  border-radius: 3px;
+  padding: 0 .16em;
+  font-weight: 600;
+  text-decoration-line: underline;
+  text-decoration-style: solid;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: .2em;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  transition: color .15s ease, background .15s ease, border-color .15s ease, text-decoration-thickness .15s ease;
+}
+.mnemosyne-app .tiptap-content a.note-link[href^="http"]::after {
+  content: " ↗";
+  display: inline;
+  font-family: var(--sans);
+  font-size: .72em;
+  font-weight: 700;
+  vertical-align: .12em;
+  opacity: .9;
+  white-space: nowrap;
+}
+.mnemosyne-app .tiptap-content a.note-link:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--blue) 27%, transparent);
+  border-bottom-color: var(--blue);
+  text-decoration-thickness: 2px;
+}
+.mnemosyne-app .tiptap-content a.note-link:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}
+
