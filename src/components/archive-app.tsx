@@ -47,6 +47,7 @@ type SearchResult = {
 };
 type ApiResult<T> = T & { error?: string; message?: string };
 type ToastVariant = "success" | "error";
+type AppTheme = "dark" | "light" | "ember";
 type AppDialogOptions =
   | {
       kind: "confirm"; eyebrow?: string; title: string; description: string;
@@ -1343,7 +1344,7 @@ function TrashPage(props: { notify: (message: string, variant?: ToastVariant) =>
   );
 }
 
-function SettingsPage(props: { session: UserSession; onLogout: () => void; notify: (message: string, variant?: ToastVariant) => void }) {
+function SettingsPage(props: { session: UserSession; theme: AppTheme; onThemeChange: (theme: AppTheme) => void; onLogout: () => void; notify: (message: string, variant?: ToastVariant) => void }) {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -1366,6 +1367,39 @@ function SettingsPage(props: { session: UserSession; onLogout: () => void; notif
   return (
     <div className="page-stack">
       <PageHeading eyebrow="Account and protection" title="Settings" description="Manage the sign-in credentials and the session protecting your private archive." />
+      <section className="settings-card theme-settings-card">
+        <div className="settings-card-heading">
+          <div className="settings-icon"><Sun size={19} /></div>
+          <div><h2>Appearance</h2><p>Choose the color theme for your private archive. Your selection is saved on this device.</p></div>
+        </div>
+        <div className="theme-choice-grid" role="group" aria-label="Application color theme">
+          {([
+            { value: "dark", title: "Midnight", description: "The original dark palette" },
+            { value: "ember", title: "Ember", description: "Charcoal surfaces with vivid orange accents" },
+            { value: "light", title: "Light", description: "A bright, neutral workspace" },
+          ] as Array<{ value: AppTheme; title: string; description: string }>).map(option => (
+            <button
+              key={option.value}
+              type="button"
+              className={"theme-choice " + (props.theme === option.value ? "selected" : "")}
+              aria-pressed={props.theme === option.value}
+              onClick={() => props.onThemeChange(option.value)}
+            >
+              <span className={"theme-choice-preview theme-preview-" + option.value} aria-hidden="true">
+                <span className="theme-preview-sidebar" />
+                <span className="theme-preview-workspace">
+                  <span className="theme-preview-topbar" />
+                  <span className="theme-preview-metrics"><i /><i /><i /></span>
+                  <span className="theme-preview-accent" />
+                  <span className="theme-preview-lines"><i /><i /><i /></span>
+                </span>
+              </span>
+              <span className="theme-choice-copy"><b>{option.title}</b><small>{option.description}</small></span>
+              {props.theme === option.value && <CheckCircle2 className="theme-choice-check" size={18} aria-label="Selected" />}
+            </button>
+          ))}
+        </div>
+      </section>
       <section className="settings-card">
         <div className="settings-card-heading"><div className="settings-icon"><KeyRound size={19} /></div><div><h2>Change account password</h2><p>Your password protects the wrapped vault key and account access.</p></div></div>
         <form className="form-stack narrow-form" onSubmit={changePassword}>
@@ -2085,7 +2119,7 @@ export default function ArchiveApp() {
   const [categories, setCategories] = useState<string[]>([]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [theme, setTheme] = useState<AppTheme>("dark");
   const [themeReady, setThemeReady] = useState(false);
   const [toast, setToast] = useState("");
   const [toastVariant, setToastVariant] = useState<ToastVariant>("success");
@@ -2288,7 +2322,7 @@ export default function ArchiveApp() {
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem("mnemosyne-theme");
-      if (saved === "light" || saved === "dark") setTheme(saved);
+      if (saved === "light" || saved === "dark" || saved === "ember") setTheme(saved);
     } catch {
       // Keep the default theme when browser storage is unavailable.
     } finally {
@@ -2306,7 +2340,7 @@ export default function ArchiveApp() {
   }, [theme, themeReady]);
 
   const toggleTheme = useCallback(() => {
-    const nextTheme = theme === "dark" ? "light" : "dark";
+    const nextTheme = theme === "light" ? "dark" : "light";
     setTheme(nextTheme);
     // Persist in the click handler too, so an immediate refresh cannot lose the change.
     try {
@@ -2461,13 +2495,13 @@ export default function ArchiveApp() {
   else if (parts[0] === "pinned") page = <NotesPage key="pinned" topics={topics} pinnedOnly notify={notify} onTopicsChanged={refreshTopics} requestDialog={requestDialog} />;
   else if (parts[0] === "search") page = <SearchPage topics={topics} notify={notify} />;
   else if (parts[0] === "trash") page = <TrashPage notify={notify} onTopicsChanged={refreshTopics} requestDialog={requestDialog} />;
-  else if (parts[0] === "settings") page = <SettingsPage session={session} onLogout={lockVault} notify={notify} />;
+  else if (parts[0] === "settings") page = <SettingsPage session={session} theme={theme} onThemeChange={setTheme} onLogout={lockVault} notify={notify} />;
   else if (parts.length === 0) page = <DashboardPage topics={topics} session={session} notify={notify} onTopicsChanged={refreshTopics} requestDialog={requestDialog} />;
   else page = <div className="page-stack"><EmptyState icon={<Search size={24} />} title="We couldn't find that page" description="The address may have changed, or the page may no longer exist." action={<button type="button" className="button-secondary" onClick={() => router.push("/")}>Return to overview</button>} /></div>;
 
   return (
     <div className={"mnemosyne-app theme-" + theme + (focusMode ? " focus-mode" : "")} onClickCapture={handleUnsavedNavigationClick}>
-      <div className="mobile-topbar"><button type="button" className="mobile-menu-button" onClick={() => setSidebarOpen(true)} aria-label="Open navigation"><Menu size={21} /></button><a href="/" className="mobile-brand"><span className="brand-mark"><BookOpen size={17} /></span>mnemosyne</a><button type="button" className="mobile-theme-button" onClick={toggleTheme} title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"} aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}>{theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}</button><button type="button" className="mobile-add-button" onClick={() => parts[0] === "notes" && parts[1] && parts[2] !== "read" ? noteSaveActionRef.current?.() : router.push("/notes/new")} aria-label={parts[0] === "notes" && parts[1] && parts[2] !== "read" ? (noteSaveAction?.label || (parts[1] === "new" ? "Create note" : "Save note")) : "Create new note"} disabled={parts[0] === "notes" && parts[1] && parts[2] !== "read" ? noteSaveAction?.disabled ?? true : false}>{parts[0] === "notes" && parts[1] && parts[2] !== "read" ? noteSaveAction?.saving ? <Loader2 className="spin" size={19} /> : <Save size={19} /> : <Plus size={19} />}</button></div>
+      <div className="mobile-topbar"><button type="button" className="mobile-menu-button" onClick={() => setSidebarOpen(true)} aria-label="Open navigation"><Menu size={21} /></button><a href="/" className="mobile-brand"><span className="brand-mark"><BookOpen size={17} /></span>mnemosyne</a><button type="button" className="mobile-theme-button" onClick={toggleTheme} title={theme === "light" ? "Switch to dark theme" : "Switch to light theme"} aria-label={theme === "light" ? "Switch to dark theme" : "Switch to light theme"}>{theme === "light" ? <Moon size={17} /> : <Sun size={17 />}</button><button type="button" className="mobile-add-button" onClick={() => parts[0] === "notes" && parts[1] && parts[2] !== "read" ? noteSaveActionRef.current?.() : router.push("/notes/new")} aria-label={parts[0] === "notes" && parts[1] && parts[2] !== "read" ? (noteSaveAction?.label || (parts[1] === "new" ? "Create note" : "Save note")) : "Create new note"} disabled={parts[0] === "notes" && parts[1] && parts[2] !== "read" ? noteSaveAction?.disabled ?? true : false}>{parts[0] === "notes" && parts[1] && parts[2] !== "read" ? noteSaveAction?.saving ? <Loader2 className="spin" size={19} /> : <Save size={19} /> : <Plus size={19} />}</button></div>
       <aside className="icon-rail">
         <a href="/" className="rail-brand" aria-label="Mnemosyne overview"><BookOpen size={21} /></a>
         <button type="button" className="rail-add" title="Quick capture · N" onClick={() => void navigateWithGuard("/notes/new")}><Plus size={20} /></button>
@@ -2480,7 +2514,7 @@ export default function ArchiveApp() {
         </div>
         <div className="rail-bottom">
           <button type="button" title="Lock archive" onClick={lockVault}><Lock size={17} /></button>
-          <button type="button" title="Toggle theme" onClick={toggleTheme}>{theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}</button>
+          <button type="button" title="Toggle theme" onClick={toggleTheme}>{theme === "light" ? <Moon size={17} /> : <Sun size={17 />}</button>
           <a href="/settings" title="Account settings"><Settings size={17} /></a>
           <div className="avatar-mark" title={session.displayName}>{(session.displayName || "M").slice(0, 1).toUpperCase()}</div>
         </div>
