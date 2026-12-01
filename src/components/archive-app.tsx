@@ -1247,17 +1247,12 @@ function NoteEditorPage(props: { noteId: string | null; topics: Topic[]; notify:
   }, [props.noteId]);
 
   const editor = useEditor({
-    extensions: editorExtensions(),
+    // Match read mode: links open in a new tab without disabling editing.
+    extensions: editorExtensions(true),
     content: EMPTY_DOC,
     immediatelyRender: false,
     editorProps: {
       attributes: { class: "tiptap-content", spellcheck: "true" },
-      handleDOMEvents: {
-        click: (_view, event) => {
-          if (event.target instanceof Element && event.target.closest("a.note-link")) event.preventDefault();
-          return false;
-        },
-      },
     },
     onUpdate: () => {
       if (hydrating.current) return;
