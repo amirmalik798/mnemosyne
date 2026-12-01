@@ -48,7 +48,11 @@ type SearchResult = {
 type ApiResult<T> = T & { error?: string; message?: string };
 type ToastVariant = "success" | "error";
 type AppDialogOptions =
-  | { kind: "confirm"; eyebrow?: string; title: string; description: string; confirmLabel?: string; cancelLabel?: string; destructive?: boolean }
+  | {
+      kind: "confirm"; eyebrow?: string; title: string; description: string;
+      confirmLabel?: string; cancelLabel?: string; destructive?: boolean;
+      confirmationText?: string; confirmationLabel?: string; confirmationPlaceholder?: string;
+    }
   | { kind: "prompt"; eyebrow?: string; title: string; description?: string; inputLabel: string; initialValue?: string; placeholder?: string; confirmLabel?: string; cancelLabel?: string; required?: boolean };
 type AppDialogResult = boolean | string | null;
 type PendingAppDialog = AppDialogOptions & { id: number };
@@ -462,7 +466,7 @@ function AppDialog(props: { request: PendingAppDialog | null; onResolve: (result
     setValue(request.kind === "prompt" ? request.initialValue || "" : "");
     setError("");
     const frame = window.requestAnimationFrame(() => {
-      if (request.kind === "prompt") inputRef.current?.focus();
+      if (request.kind === "prompt" || request.confirmationText !== undefined) inputRef.current?.focus();
       else cancelRef.current?.focus();
     });
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -506,6 +510,11 @@ function AppDialog(props: { request: PendingAppDialog | null; onResolve: (result
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (request.kind === "confirm") {
+      if (request.confirmationText !== undefined && value !== request.confirmationText) {
+        setError("The collection name does not match. Enter it exactly as shown.");
+        inputRef.current?.focus();
+        return;
+      }
       props.onResolve(true);
       return;
     }
@@ -532,17 +541,19 @@ function AppDialog(props: { request: PendingAppDialog | null; onResolve: (result
             <ActionButton title={request.cancelLabel || "Close dialog"} onClick={cancel}><X size={18} /></ActionButton>
           </div>
           {request.description && <p className="app-dialog-description" id={descriptionId}>{request.description}</p>}
-          {request.kind === "prompt" && (
+          {(request.kind === "prompt" || request.confirmationText !== undefined) && (
             <label className="field app-dialog-field">
-              <span>{request.inputLabel}</span>
+              <span>{request.kind === "prompt" ? request.inputLabel : request.confirmationLabel || "Type the collection name to confirm"}</span>
               <input ref={inputRef} value={value} onChange={event => { setValue(event.target.value); setError(""); }}
-                placeholder={request.placeholder || ""} />
+                placeholder={request.kind === "prompt" ? request.placeholder || "" : request.confirmationPlaceholder || ""}
+                autoComplete="off" spellCheck={false} />
               {error && <small className="app-dialog-error" role="alert">{error}</small>}
             </label>
           )}
           <div className="form-footer app-dialog-footer">
             <button ref={cancelRef} type="button" className="button-secondary" onClick={cancel}>{request.cancelLabel || "Cancel"}</button>
-            <button type="submit" className={request.kind === "confirm" && request.destructive ? "button-danger" : "button-primary"}>
+            <button type="submit" className={request.kind === "confirm" && request.destructive ? "button-danger" : "button-primary"}
+              disabled={request.kind === "confirm" && request.confirmationText !== undefined && value !== request.confirmationText}>
               {request.confirmLabel || (request.kind === "confirm" ? "Continue" : "Use value")}
             </button>
           </div>
@@ -1168,7 +1179,10 @@ function TopicPage(props: { topicId: string; topics: Topic[]; onRefreshTopics: (
       kind: "confirm",
       eyebrow: "Permanent collection deletion",
       title: `Delete “${topic.title}”?`,
-      description: `This will permanently delete the collection, all ${activeNoteCount} active note${activeNoteCount === 1 ? "" : "s"}, all ${trashedNoteCount} note${trashedNoteCount === 1 ? "" : "s"} in Trash, and every image attached to those notes. This action cannot be undone.`,
+      description: `This will permanently delete the collection, all ${activeNoteCount} active note${activeNoteCount === 1 ? "" : "s"}, all ${trashedNoteCount} note${trashedNoteCount === 1 ? "" : "s"} in Trash, and every image attached to those notes. This action cannot be undone. To confirm, enter the collection name exactly as shown below.`,
+      confirmationText: topic.title,
+      confirmationLabel: "Collection name",
+      confirmationPlaceholder: topic.title,
       confirmLabel: "Delete collection",
       destructive: true,
     });
