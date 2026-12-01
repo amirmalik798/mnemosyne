@@ -59,6 +59,22 @@ type AppDialogResult = boolean | string | null;
 type PendingAppDialog = AppDialogOptions & { id: number };
 type RequestAppDialog = (options: AppDialogOptions) => Promise<AppDialogResult>;
 type NoteSaveActionState = { label: "Create note" | "Save note"; disabled: boolean; saving: boolean; unsaved: boolean };
+type SlashMenuState = { from: number; to: number; query: string; top: number; left: number } | null;
+type WritingOutlineItem = { pos: number; level: number; title: string };
+type SlashCommandDefinition = { id: string; label: string; description: string; keywords: string; icon: string };
+const SLASH_COMMANDS: SlashCommandDefinition[] = [
+  { id: "paragraph", label: "Text", description: "Start a plain paragraph", keywords: "text paragraph plain", icon: "T" },
+  { id: "heading1", label: "Heading 1", description: "A large section heading", keywords: "heading title h1", icon: "H1" },
+  { id: "heading2", label: "Heading 2", description: "A medium section heading", keywords: "heading subtitle h2", icon: "H2" },
+  { id: "heading3", label: "Heading 3", description: "A small section heading", keywords: "heading h3", icon: "H3" },
+  { id: "bullet", label: "Bulleted list", description: "Organize ideas as a list", keywords: "bullet unordered list", icon: "•" },
+  { id: "numbered", label: "Numbered list", description: "Create a numbered sequence", keywords: "number ordered list", icon: "1." },
+  { id: "quote", label: "Quote / callout", description: "Give an important thought emphasis", keywords: "quote blockquote callout", icon: "❝" },
+  { id: "divider", label: "Divider", description: "Separate two sections", keywords: "divider horizontal rule separator", icon: "—" },
+  { id: "code", label: "Code block", description: "Insert a formatted code block", keywords: "code programming", icon: "</>" },
+  { id: "link", label: "Hyperlink", description: "Add a link to selected or new text", keywords: "link url web", icon: "↗" },
+  { id: "image", label: "Image", description: "Insert an image into this note", keywords: "image photo picture upload", icon: "▧" },
+];
 
 const EMPTY_DOC = { type: "doc", content: [{ type: "paragraph" }] };
 
@@ -435,6 +451,78 @@ function NoteTextSearch(props: { editor: TiptapEditor | null; revision?: number 
         portalRoot
       )}
     </div>
+  );
+}
+
+function SelectionBubbleMenu(props: { editor: TiptapEditor | null; onLink: () => void }) {
+  const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
+  const frameRef = useRef<number | null>(null);
+
+  const updatePosition = useCallback(() => {
+    if (frameRef.current !== null) window.cancelAnimationFrame(frameRef.current);
+    frameRef.current = window.requestAnimationFrame(() => {
+      const editor = props.editor;
+      if (!editor || editor.isDestroyed || !editor.isFocused || editor.state.selection.empty) {
+        setPosition(null);
+        return;
+      }
+      try {
+        const start = editor.view.coordsAtPos(editor.state.selection.from);
+        const end = editor.view.coordsAtPos(editor.state.selection.to);
+        const width = Math.min(360, window.innerWidth - 24);
+        const left = Math.max(12, Math.min((start.left + end.right) / 2 - width / 2, window.innerWidth - width - 12));
+        const top = start.top > 72 ? start.top - 52 : end.bottom + 10;
+        setPosition({ top: Math.max(10, Math.min(top, window.innerHeight - 62)), left });
+      } catch {
+        setPosition(null);
+      }
+    });
+  }, [props.editor]);
+
+  useEffect(() => {
+    const editor = props.editor;
+    if (!editor || editor.isDestroyed) return;
+    const onBlur = () => setPosition(null);
+    editor.on("selectionUpdate", updatePosition);
+    editor.on("focus", updatePosition);
+    editor.on("blur", onBlur);
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
+    return () => {
+      editor.off("selectionUpdate", updatePosition);
+      editor.off("focus", updatePosition);
+      editor.off("blur", onBlur);
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
+      if (frameRef.current !== null) window.cancelAnimationFrame(frameRef.current);
+    };
+  }, [props.editor, updatePosition]);
+
+  const editor = props.editor;
+  const portalRoot = typeof document !== "undefined" ? document.querySelector(".mnemosyne-app") : null;
+  if (!editor || !position || !portalRoot || editor.state.selection.empty) return null;
+
+  return createPortal(
+    <div className="selection-bubble-menu" role="toolbar" aria-label="Selected text formatting"
+      style={{ position: "fixed", top: position.top, left: position.left }}
+      onMouseDown={event => event.preventDefault()}>
+      <button type="button" title="Bold" aria-label="Bold" aria-pressed={editor.isActive("bold")}
+        className={editor.isActive("bold") ? "active" : ""} onClick={() => editor.chain().focus().toggleBold().run()}><Bold size={15} /></button>
+      <button type="button" title="Italic" aria-label="Italic" aria-pressed={editor.isActive("italic")}
+        className={editor.isActive("italic") ? "active" : ""} onClick={() => editor.chain().focus().toggleItalic().run()}><Italic size={15} /></button>
+      <button type="button" title="Strikethrough" aria-label="Strikethrough" aria-pressed={editor.isActive("strike")}
+        className={editor.isActive("strike") ? "active" : ""} onClick={() => editor.chain().focus().toggleStrike().run()}><Strikethrough size={15} /></button>
+      <span className="bubble-divider" />
+      <button type="button" title="Heading 2" aria-label="Heading 2" aria-pressed={editor.isActive("heading", { level: 2 })}
+        className={editor.isActive("heading", { level: 2 }) ? "active" : ""} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}>H2</button>
+      <button type="button" title="Bulleted list" aria-label="Bulleted list" aria-pressed={editor.isActive("bulletList")}
+        className={editor.isActive("bulletList") ? "active" : ""} onClick={() => editor.chain().focus().toggleBulletList().run()}><List size={15} /></button>
+      <button type="button" title="Quote" aria-label="Quote" aria-pressed={editor.isActive("blockquote")}
+        className={editor.isActive("blockquote") ? "active" : ""} onClick={() => editor.chain().focus().toggleBlockquote().run()}><Quote size={15} /></button>
+      <button type="button" title="Add or edit hyperlink" aria-label="Add or edit hyperlink"
+        className={editor.isActive("link") ? "active" : ""} onClick={props.onLink}><Link2 size={15} /></button>
+    </div>,
+    portalRoot
   );
 }
 
@@ -1164,6 +1252,78 @@ function TopicPage(props: { topicId: string; topics: Topic[]; onRefreshTopics: (
     finally { setUploading(false); }
   };
 
+  const writingPlainText = plainText(editor?.getJSON() || EMPTY_DOC);
+  const writingWordCount = writingPlainText.trim() ? writingPlainText.trim().split(/\\s+/).filter(Boolean).length : 0;
+  const writingCharacterCount = writingPlainText.length;
+  const readingMinutes = Math.max(1, Math.ceil(writingWordCount / 220));
+  const writingOutline = useMemo<WritingOutlineItem[]>(() => {
+    if (!editor || editor.isDestroyed) return [];
+    const entries: WritingOutlineItem[] = [];
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === "heading" && node.textContent.trim()) {
+        entries.push({ pos, level: Number(node.attrs.level || 1), title: node.textContent.trim() });
+      }
+    });
+    return entries;
+  }, [editor, revision]);
+
+  useEffect(() => {
+    if (!typewriterMode || !editor || editor.isDestroyed) return;
+    const centerActiveLine = () => {
+      if (!editor.isFocused || !editor.view.dom.contains(document.activeElement)) return;
+      if (typewriterFrameRef.current !== null) window.cancelAnimationFrame(typewriterFrameRef.current);
+      typewriterFrameRef.current = window.requestAnimationFrame(() => {
+        const now = Date.now();
+        if (now - lastTypewriterScrollRef.current < 180) return;
+        try {
+          const rect = editor.view.coordsAtPos(editor.state.selection.from);
+          const center = (rect.top + rect.bottom) / 2;
+          const upper = window.innerHeight * 0.34;
+          const lower = window.innerHeight * 0.66;
+          if (center < upper || center > lower) {
+            lastTypewriterScrollRef.current = now;
+            window.scrollTo({ top: Math.max(0, window.scrollY + center - window.innerHeight * 0.48), behavior: "smooth" });
+          }
+        } catch {
+          // A transient selection position should not interrupt typing.
+        }
+      });
+    };
+    editor.on("selectionUpdate", centerActiveLine);
+    editor.on("focus", centerActiveLine);
+    return () => {
+      editor.off("selectionUpdate", centerActiveLine);
+      editor.off("focus", centerActiveLine);
+      if (typewriterFrameRef.current !== null) window.cancelAnimationFrame(typewriterFrameRef.current);
+    };
+  }, [typewriterMode, editor]);
+
+  const slashCommands = useMemo(() => {
+    const query = (slashMenu?.query || "").trim().toLowerCase();
+    return SLASH_COMMANDS.filter(command =>
+      (command.id !== "image" || Boolean(props.noteId)) &&
+      (!query || (command.label + " " + command.keywords).toLowerCase().includes(query))
+    );
+  }, [slashMenu?.query, props.noteId]);
+  const slashPortalRoot = typeof document !== "undefined" ? document.querySelector(".mnemosyne-app") : null;
+  const slashMenuPortal = slashMenu && slashPortalRoot ? createPortal(
+    <div className="slash-command-menu" role="listbox" aria-label="Insert block" style={{ position: "fixed", top: slashMenu.top, left: slashMenu.left }}>
+      <div className="slash-menu-heading"><span>INSERT BLOCK</span><kbd>↑ ↓</kbd><kbd>ENTER</kbd><kbd>ESC</kbd></div>
+      {slashCommands.length ? slashCommands.map((command, index) => (
+        <button key={command.id} type="button" role="option" aria-selected={slashActiveIndex === index}
+          className={"slash-command-option " + (slashActiveIndex === index ? "active" : "")}
+          onMouseDown={event => event.preventDefault()}
+          onMouseEnter={() => setActiveSlashIndex(index)}
+          onClick={() => executeSlashCommand(command.id)}>
+          <span className="slash-command-icon">{command.icon}</span>
+          <span className="slash-command-copy"><b>{command.label}</b><small>{command.description}</small></span>
+        </button>
+      )) : <div className="slash-menu-empty">No matching blocks. Try another command.</div>}
+      <div className="slash-menu-footer">Type to filter · Use / anywhere in a paragraph</div>
+    </div>,
+    slashPortalRoot
+  ) : null;
+
   const exportImages = async () => {
     try {
       const response = await fetch("/api/topics/" + props.topicId + "/images", { cache: "no-store" });
@@ -1517,7 +1677,7 @@ function DashboardPage(props: { topics: Topic[]; session: UserSession; notify: (
   );
 }
 
-function NoteEditorPage(props: { noteId: string | null; topics: Topic[]; notify: (message: string, variant?: ToastVariant) => void; onTopicsChanged: () => void; onSaveActionChange: (action: (() => void) | null, state?: NoteSaveActionState) => void; requestDialog: RequestAppDialog; onNavigate: (href: string) => void }) {
+function NoteEditorPage(props: { noteId: string | null; topics: Topic[]; notify: (message: string, variant?: ToastVariant) => void; onTopicsChanged: () => void; onSaveActionChange: (action: (() => void) | null, state?: NoteSaveActionState) => void; requestDialog: RequestAppDialog; onNavigate: (href: string) => void; focusMode: boolean; onFocusMode: (active: boolean) => void }) {
   const router = useRouter();
   const [title, setTitle] = useState("");
   const [subject, setSubject] = useState("");
@@ -1538,6 +1698,17 @@ function NoteEditorPage(props: { noteId: string | null; topics: Topic[]; notify:
   const [revision, setRevision] = useState(0);
   const [retryAttempt, setRetryAttempt] = useState(0);
   const [recovery, setRecovery] = useState<{ draft: RecoveryDraft; conflict: boolean } | null>(null);
+  const [metadataOpen, setMetadataOpen] = useState(false);
+  const [companionOpen, setCompanionOpen] = useState(true);
+  const [typewriterMode, setTypewriterMode] = useState(false);
+  const [slashMenu, setSlashMenu] = useState<SlashMenuState>(null);
+  const [slashActiveIndex, setSlashActiveIndex] = useState(0);
+  const [activeHeadingPos, setActiveHeadingPos] = useState<number | null>(null);
+  const slashMenuRef = useRef<SlashMenuState>(null);
+  const slashIndexRef = useRef(0);
+  const slashCommandHandlerRef = useRef<(id: string) => void>(() => undefined);
+  const typewriterFrameRef = useRef<number | null>(null);
+  const lastTypewriterScrollRef = useRef(0);
   const uploadRef = useRef<HTMLInputElement>(null);
   const hydrating = useRef(false);
   const saving = useRef(false);
@@ -1549,6 +1720,60 @@ function NoteEditorPage(props: { noteId: string | null; topics: Topic[]; notify:
   const createRequestId = useRef<string | null>(null);
   const previousNoteId = useRef(props.noteId);
   const isNew = !props.noteId;
+
+  const setActiveSlashIndex = (next: number) => {
+    slashIndexRef.current = next;
+    setSlashActiveIndex(next);
+  };
+  const closeSlashMenu = useCallback(() => {
+    slashMenuRef.current = null;
+    setSlashMenu(null);
+    setActiveSlashIndex(0);
+  }, []);
+  const syncSlashMenu = useCallback((instance: TiptapEditor) => {
+    const selection = instance.state.selection;
+    if (!instance.isFocused || !selection.empty || selection.$from.parent.type.name === "codeBlock") {
+      closeSlashMenu();
+      return;
+    }
+    const textBefore = selection.$from.parent.textBetween(0, selection.$from.parentOffset, "\n", "\uFFFC");
+    const match = /\\/([a-z0-9-]*)$/i.exec(textBefore);
+    if (!match) {
+      closeSlashMenu();
+      return;
+    }
+    const slashStart = textBefore.length - match[0].length;
+    const preceding = textBefore.charAt(slashStart - 1);
+    if (preceding && !/\\s/.test(preceding)) {
+      closeSlashMenu();
+      return;
+    }
+    try {
+      const coords = instance.view.coordsAtPos(selection.from);
+      const menuWidth = Math.min(352, window.innerWidth - 24);
+      const left = Math.max(12, Math.min(coords.left, window.innerWidth - menuWidth - 12));
+      const menuHeight = 300;
+      const below = coords.bottom + 8;
+      const top = below + menuHeight <= window.innerHeight - 12
+        ? below
+        : Math.max(12, coords.top - menuHeight - 8);
+      const next: SlashMenuState = {
+        from: selection.from - match[0].length,
+        to: selection.from,
+        query: match[1],
+        top,
+        left,
+      };
+      const previous = slashMenuRef.current;
+      slashMenuRef.current = next;
+      setSlashMenu(next);
+      if (!previous || previous.query !== next.query) setActiveSlashIndex(0);
+    } catch {
+      closeSlashMenu();
+    }
+  }, [closeSlashMenu]);
+  const syncSlashMenuRef = useRef(syncSlashMenu);
+  syncSlashMenuRef.current = syncSlashMenu;
 
   useEffect(() => {
     if (previousNoteId.current !== props.noteId) {
@@ -1564,11 +1789,56 @@ function NoteEditorPage(props: { noteId: string | null; topics: Topic[]; notify:
     immediatelyRender: false,
     editorProps: {
       attributes: { class: "tiptap-content", spellcheck: "true" },
+      handleKeyDown: (_view, event) => {
+        const menu = slashMenuRef.current;
+        if (!menu) return false;
+        const query = menu.query.trim().toLowerCase();
+        const commands = SLASH_COMMANDS.filter(command =>
+          (command.id !== "image" || Boolean(props.noteId)) &&
+          (!query || (command.label + " " + command.keywords).toLowerCase().includes(query))
+        );
+        if (event.key === "ArrowDown" && commands.length) {
+          event.preventDefault();
+          setActiveSlashIndex((slashIndexRef.current + 1) % commands.length);
+          return true;
+        }
+        if (event.key === "ArrowUp" && commands.length) {
+          event.preventDefault();
+          setActiveSlashIndex((slashIndexRef.current - 1 + commands.length) % commands.length);
+          return true;
+        }
+        if (event.key === "Enter" && commands.length) {
+          event.preventDefault();
+          slashCommandHandlerRef.current(commands[Math.min(slashIndexRef.current, commands.length - 1)].id);
+          return true;
+        }
+        if (event.key === "Escape") {
+          event.preventDefault();
+          closeSlashMenu();
+          return true;
+        }
+        return false;
+      },
     },
-    onUpdate: () => {
+    onUpdate: ({ editor: instance }) => {
       if (hydrating.current) return;
       revisionRef.current += 1; setRevision(revisionRef.current); setDirty(true); setSaveState("unsaved"); setRetryAttempt(0);
-    }
+      syncSlashMenuRef.current(instance);
+    },
+    onSelectionUpdate: ({ editor: instance }) => {
+      syncSlashMenuRef.current(instance);
+      const $from = instance.state.selection.$from;
+      let headingPos: number | null = null;
+      for (let depth = $from.depth; depth > 0; depth -= 1) {
+        if ($from.node(depth).type.name === "heading") {
+          headingPos = $from.before(depth);
+          break;
+        }
+      }
+      setActiveHeadingPos(headingPos);
+    },
+    onFocus: ({ editor: instance }) => syncSlashMenuRef.current(instance),
+    onBlur: () => closeSlashMenu(),
   });
 
   useEffect(() => {
@@ -1612,7 +1882,10 @@ function NoteEditorPage(props: { noteId: string | null; topics: Topic[]; notify:
       return;
     }
     if (!topicId || !title.trim()) {
-      if (!automatic) setError(!topicId ? "Choose a collection before saving this note." : "Give your note a title before saving.");
+      if (!automatic) {
+        setError(!topicId ? "Choose a collection before saving this note." : "Give your note a title before saving.");
+        if (!topicId) setMetadataOpen(true);
+      }
       return;
     }
     saving.current = true; setError(""); setSaveState("saving");
@@ -1863,6 +2136,34 @@ function NoteEditorPage(props: { noteId: string | null; topics: Topic[]; notify:
     chain.setLink({ href }).run();
   };
 
+  const executeSlashCommand = useCallback((commandId: string) => {
+    const menu = slashMenuRef.current;
+    if (!menu || !editor || editor.isDestroyed) return;
+    closeSlashMenu();
+    const chain = editor.chain().focus().deleteRange({ from: menu.from, to: menu.to });
+    switch (commandId) {
+      case "paragraph": chain.setParagraph().run(); break;
+      case "heading1": chain.toggleHeading({ level: 1 }).run(); break;
+      case "heading2": chain.toggleHeading({ level: 2 }).run(); break;
+      case "heading3": chain.toggleHeading({ level: 3 }).run(); break;
+      case "bullet": chain.toggleBulletList().run(); break;
+      case "numbered": chain.toggleOrderedList().run(); break;
+      case "quote": chain.toggleBlockquote().run(); break;
+      case "divider": chain.setHorizontalRule().run(); break;
+      case "code": chain.toggleCodeBlock().run(); break;
+      case "link":
+        chain.run();
+        void addOrEditLink();
+        break;
+      case "image":
+        chain.run();
+        if (props.noteId) window.requestAnimationFrame(() => uploadRef.current?.click());
+        break;
+      default: chain.run(); break;
+    }
+  }, [editor, closeSlashMenu, addOrEditLink, props.noteId]);
+  slashCommandHandlerRef.current = executeSlashCommand;
+
   const removeNote = async () => {
     if (!props.noteId || busyUpload || saving.current || saveState === "saving") return;
     if (dirty || saveState !== "saved") {
@@ -1908,9 +2209,26 @@ function NoteEditorPage(props: { noteId: string | null; topics: Topic[]; notify:
   );
 
   return (
-    <div className="editor-page">
-      <div className="editor-topline"><button type="button" className="back-link" onClick={() => props.onNavigate(topicId ? "/topics/" + topicId : "/all-notes")}><ArrowLeft size={15} /> Back</button>
-        <div className={"save-indicator " + saveState}>{saveState === "saved" ? <CheckCircle2 size={14} /> : saveState === "saving" ? <Loader2 className="spin" size={14} /> : <Clock3 size={14} />}{saveState === "saved" ? "All changes saved" : saveState === "saving" ? "Saving…" : isNew ? "Not saved yet" : "Unsaved changes"}</div>
+    <div className={"editor-page" + (typewriterMode ? " typewriter-mode" : "")}>
+      <div className="editor-topline">
+        <button type="button" className="back-link" onClick={() => props.onNavigate(topicId ? "/topics/" + topicId : "/all-notes")}><ArrowLeft size={15} /> Back</button>
+        <div className="editor-topline-actions">
+          <div className={"save-indicator " + saveState}>{saveState === "saved" ? <CheckCircle2 size={14} /> : saveState === "saving" ? <Loader2 className="spin" size={14} /> : <Clock3 size={14} />}{saveState === "saved" ? "All changes saved" : saveState === "saving" ? "Saving…" : isNew ? "Not saved yet" : "Unsaved changes"}</div>
+          <button type="button" className={"editor-mode-button " + (typewriterMode ? "active" : "")}
+            aria-pressed={typewriterMode} onClick={() => setTypewriterMode(value => !value)} title="Keep the active writing line near the center">
+            <BookText size={15} /> Typewriter
+          </button>
+          <button type="button" className="editor-mode-button" aria-pressed={props.focusMode}
+            onClick={() => props.onFocusMode(!props.focusMode)} title={props.focusMode ? "Exit distraction-free mode" : "Enter distraction-free mode"}>
+            {props.focusMode ? <X size={15} /> : <Maximize2 size={15} />} {props.focusMode ? "Exit focus" : "Focus"}
+          </button>
+          <button type="button" className="button-primary editor-save-button"
+            disabled={busyUpload || saveState === "saving" || (!dirty && !isNew)}
+            onClick={() => void saveNote(false)}>
+            {saveState === "saving" ? <Loader2 size={15} className="spin" /> : <Save size={15} />}
+            {isNew ? "Create note" : "Save"}
+          </button>
+        </div>
       </div>
       {recovery && (
         <section className="inline-alert" role="status" aria-live="polite">
@@ -1928,18 +2246,47 @@ function NoteEditorPage(props: { noteId: string | null; topics: Topic[]; notify:
       )}
       <div className="editor-layout">
         <main className="editor-main">
-          <div className="editor-context-row"><span className="eyebrow">{isNew ? "New manuscript" : "Editing note"}</span>{pinned && <span className="pin-chip"><Pin size={12} /> Pinned</span>}</div>
-          <input className="editor-title-input" disabled={creating} value={title} onChange={e => { setTitle(e.target.value); touchForm(); }} placeholder="Untitled note…" maxLength={180} aria-label="Note title" />
-          <input className="editor-subtitle-input" disabled={creating} value={subject} onChange={e => { setSubject(e.target.value); touchForm(); }} placeholder="Add a short abstract or conceptual thesis…" maxLength={180} aria-label="Note subject" />
-          <div className="editor-metadata-row">
-            <label className="editor-topic-select"><Folder size={15} /><select disabled={creating} value={topicId} onChange={e => { setTopicId(e.target.value); touchForm(); }} aria-label="Collection">
-              <option value="">Choose collection…</option>{props.topics.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}
-            </select><ChevronDown size={14} /></label>
-            <button type="button" disabled={creating} className={pinned ? "pin-toggle active" : "pin-toggle"} aria-pressed={pinned} onClick={() => { setPinned(v => !v); touchForm(); }}><Pin size={14} /> {pinned ? "Pinned" : "Pin note"}</button>
-            <div className="editor-tags">{tags.map(tag => <button type="button" key={tag} disabled={creating} onClick={() => { setTags(current => current.filter(t => t !== tag)); touchForm(); }} title={"Remove tag " + tag}>#{tag}<X size={11} /></button>)}
-              <form className="tag-entry" onSubmit={e => { e.preventDefault(); addTag(); }}><input disabled={creating} value={tagInput} onChange={e => setTagInput(e.target.value)} placeholder="+ Add tag" aria-label="Add a tag" /><button type="submit" disabled={creating} aria-label="Add tag"><Plus size={14} /></button></form>
-            </div>
+          <div className="editor-context-row">
+            <span className="eyebrow">{isNew ? "New manuscript" : "Editing note"}</span>
+            {pinned && <span className="pin-chip"><Pin size={12} /> Pinned</span>}
+            <span className="editor-context-spacer" />
+            <button type="button" className="editor-companion-toggle" aria-pressed={companionOpen}
+              onClick={() => setCompanionOpen(value => !value)} title={companionOpen ? "Hide writing companion" : "Show writing companion"}>
+              <BookOpen size={15} /> {companionOpen ? "Hide companion" : "Writing companion"}
+            </button>
           </div>
+          <input className="editor-title-input" disabled={creating} value={title} onChange={e => { setTitle(e.target.value); touchForm(); }} placeholder="Untitled note…" maxLength={180} aria-label="Note title" />
+          <div className="editor-details-toggle-row">
+            <div className="editor-current-context">
+              <Folder size={15} />
+              <span>{props.topics.find(t => t.id === topicId)?.title || "Choose a collection"}</span>
+              {tags.length > 0 && <small>{tags.length} {tags.length === 1 ? "tag" : "tags"}</small>}
+              {pinned && <span className="pin-chip"><Pin size={11} /> Pinned</span>}
+            </div>
+            <button type="button" className={"editor-details-toggle " + (metadataOpen ? "open" : "")}
+              aria-expanded={metadataOpen} onClick={() => setMetadataOpen(value => !value)}>
+              <Tag size={14} /> Note details <ChevronDown size={14} />
+            </button>
+          </div>
+          {metadataOpen && (
+            <section className="editor-details-panel" aria-label="Note details">
+              <label className="editor-subject-field">
+                <span>Short abstract <small>Optional</small></span>
+                <input className="editor-subtitle-input" disabled={creating} value={subject}
+                  onChange={e => { setSubject(e.target.value); touchForm(); }}
+                  placeholder="Add a short abstract or conceptual thesis…" maxLength={180} aria-label="Note subject" />
+              </label>
+              <div className="editor-metadata-row">
+                <label className="editor-topic-select"><Folder size={15} /><select disabled={creating} value={topicId} onChange={e => { setTopicId(e.target.value); touchForm(); }} aria-label="Collection">
+                  <option value="">Choose collection…</option>{props.topics.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}
+                </select><ChevronDown size={14} /></label>
+                <button type="button" disabled={creating} className={pinned ? "pin-toggle active" : "pin-toggle"} aria-pressed={pinned} onClick={() => { setPinned(value => !value); touchForm(); }}><Pin size={14} /> {pinned ? "Pinned" : "Pin note"}</button>
+                <div className="editor-tags">{tags.map(tag => <button type="button" key={tag} disabled={creating} onClick={() => { setTags(current => current.filter(value => value !== tag)); touchForm(); }} title={"Remove tag " + tag}>#{tag}<X size={11} /></button>)}
+                  <form className="tag-entry" onSubmit={e => { e.preventDefault(); addTag(); }}><input disabled={creating} value={tagInput} onChange={e => setTagInput(e.target.value)} placeholder="+ Add tag" aria-label="Add a tag" /><button type="submit" disabled={creating} aria-label="Add tag"><Plus size={14} /></button></form>
+                </div>
+              </div>
+            </section>
+          )}
           <div className="editor-toolbar" role="toolbar" aria-label="Text formatting">
             <div className="toolbar-group">
               <button type="button" title="Paragraph" aria-label="Paragraph" className={editor?.isActive("paragraph") ? "tool-active" : ""} aria-pressed={Boolean(editor?.isActive("paragraph"))} onClick={() => editor?.chain().focus().setParagraph().run()} disabled={creating}><Type size={16} /></button>
@@ -1972,26 +2319,62 @@ function NoteEditorPage(props: { noteId: string | null; topics: Topic[]; notify:
             <input ref={uploadRef} hidden type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={e => void uploadImage(e.target.files?.[0])} />
             <NoteTextSearch editor={editor} revision={revision} />
           </div>
-          <div className={"editor-canvas " + (rtl ? "rtl-editor" : "")}>
+          <SelectionBubbleMenu editor={editor} onLink={addOrEditLink} />
+          {slashMenuPortal}
+                    <div className={"editor-canvas " + (rtl ? "rtl-editor" : "")}>
             {!props.noteId && <div className="editor-hint"><ImageIcon size={15} /> Save this note once to enable encrypted image attachments.</div>}
             <EditorContent editor={editor} />
           </div>
           {error && <div className="inline-alert error editor-alert"><AlertCircle size={16} />{error}</div>}
           <div className="editor-bottom">
-            <span>{plainText(editor?.getJSON()).trim() ? plainText(editor?.getJSON()).trim().split(/\s+/).length + " words" : "Start writing when you're ready"}</span>
-            <span>{props.noteId ? "Images up to 20 MB · PNG, JPEG, WebP, GIF" : "Your note is created when you save"}</span>
+            <span>{writingWordCount} words · {writingCharacterCount.toLocaleString()} characters · ~{readingMinutes} min read</span>
+            <span>{props.noteId ? "Encrypted images · up to 20 MB" : "Save once to enable image attachments"}</span>
           </div>
         </main>
-        <aside className="editor-side">
-          <div className="editor-side-card">
-            <div className="eyebrow">Writing space</div><h3>A little structure, plenty of room.</h3><p>Use headings to shape longer thoughts. Add tags for cross-topic discovery. Pin the notes you return to often.</p>
-          </div>
-          <div className="editor-side-card">
-            <div className="eyebrow">This note</div>
+        {companionOpen && <aside className="editor-side">
+          <section className="editor-companion-card editor-outline-card">
+            <div className="editor-companion-title"><div><div className="eyebrow">Your structure</div><h3>On this page</h3></div><span className="outline-count">{writingOutline.length}</span></div>
+            {writingOutline.length ? (
+              <nav className="editor-outline" aria-label="Document outline">
+                {writingOutline.map(item => (
+                  <button type="button" key={item.pos} className={(activeHeadingPos === item.pos ? "active " : "") + "outline-level-" + item.level}
+                    onClick={() => {
+                      if (!editor) return;
+                      editor.commands.setTextSelection(Math.min(item.pos + 1, editor.state.doc.content.size));
+                      const node = editor.view.nodeDOM(item.pos);
+                      if (node instanceof HTMLElement) node.scrollIntoView({ behavior: "smooth", block: "center" });
+                      editor.commands.focus();
+                    }}>
+                    <span>H{item.level}</span>{item.title}
+                  </button>
+                ))}
+              </nav>
+            ) : <p className="editor-outline-empty">Add a heading to build an outline as you write.</p>}
+          </section>
+          <section className="editor-companion-card">
+            <div className="eyebrow">Writing rhythm</div>
+            <div className="editor-stat-grid">
+              <div><strong>{writingWordCount}</strong><span>Words</span></div>
+              <div><strong>{writingCharacterCount.toLocaleString()}</strong><span>Characters</span></div>
+              <div><strong>~{readingMinutes} min</strong><span>Reading time</span></div>
+            </div>
+            <div className="editor-companion-footnote">A quiet measure of progress. No targets, no pressure.</div>
+          </section>
+          <section className="editor-companion-card">
+            <div className="eyebrow">Note details</div>
             <div className="side-info"><span>Collection</span><b>{props.topics.find(t => t.id === topicId)?.title || "Not selected"}</b></div>
             <div className="side-info"><span>Tags</span><b>{tags.length}</b></div>
             <div className="side-info"><span>Saved state</span><b className={saveState}>{saveState === "saved" ? "Saved" : saveState === "saving" ? "Saving" : "Changes pending"}</b></div>
-          </div>
+            <div className="side-info"><span>Outline sections</span><b>{writingOutline.length}</b></div>
+          </section>
+          <section className="editor-companion-card editor-tools-card">
+            <div className="eyebrow">Writing tools</div>
+            <button type="button" className="editor-tool-action" onClick={() => { props.onFocusMode(true); }}><Maximize2 size={15} /> Distraction-free mode</button>
+            <button type="button" className={"editor-tool-action " + (typewriterMode ? "active" : "")}
+              aria-pressed={typewriterMode} onClick={() => setTypewriterMode(value => !value)}>
+              <BookText size={15} /> {typewriterMode ? "Turn off typewriter" : "Typewriter scrolling"}
+            </button>
+          </section>
           <div className="editor-side-actions">
             <button type="button" className="button-primary full-button" disabled={busyUpload || saveState === "saving" || (!dirty && !isNew)} onClick={() => void saveNote(false)}><Save size={16} /> {busyUpload ? "Finishing image upload…" : isNew ? "Create note" : "Save note"}</button>
             {props.noteId && <>
@@ -2008,7 +2391,7 @@ function NoteEditorPage(props: { noteId: string | null; topics: Topic[]; notify:
               <button type="button" className="button-danger full-button" disabled={busyUpload || saveState === "saving" || dirty || saveState !== "saved"} onClick={removeNote}><Trash2 size={16} /> Move to Trash</button>
             </>}
           </div>
-        </aside>
+        </aside>}
       </div>
       {transferOpen && props.noteId && <MoveCopyDialog note={noteForTransfer} topics={props.topics} onClose={() => setTransferOpen(false)} onComplete={(action, destinationTopicId) => {
         if (action === "move") {
@@ -2493,9 +2876,9 @@ export default function ArchiveApp() {
   else if (parts[0] === "topics" && parts[1] && parts[2] === "edit") page = <TopicForm topicId={parts[1]} topics={topics} onSaved={refreshTopics} onCancel={() => router.push("/topics/" + parts[1])} notify={notify} />;
   else if (parts[0] === "topics" && parts[1]) page = <TopicPage key={parts[1]} topicId={parts[1]} topics={topics} onRefreshTopics={refreshTopics} notify={notify} requestDialog={requestDialog} />;
   else if (parts[0] === "topics") page = <TopicsPage topics={topics} onOpen={id => router.push("/topics/" + id)} onCreate={() => router.push("/topics/new")} />;
-  else if (parts[0] === "notes" && parts[1] === "new") page = <NoteEditorPage key={pathname} noteId={null} topics={topics} notify={notify} onTopicsChanged={refreshTopics} onSaveActionChange={registerNoteSaveAction} requestDialog={requestDialog} onNavigate={href => { void navigateWithGuard(href); }} />;
+  else if (parts[0] === "notes" && parts[1] === "new") page = <NoteEditorPage key={pathname} noteId={null} topics={topics} notify={notify} onTopicsChanged={refreshTopics} onSaveActionChange={registerNoteSaveAction} requestDialog={requestDialog} onNavigate={href => { void navigateWithGuard(href); }} focusMode={focusMode} onFocusMode={setFocusMode} />;
   else if (parts[0] === "notes" && parts[1] && parts[2] === "read") page = <ReaderPage key={pathname} noteId={parts[1]} onFocusMode={setFocusMode} notify={notify} />;
-  else if (parts[0] === "notes" && parts[1]) page = <NoteEditorPage key={pathname} noteId={parts[1]} topics={topics} notify={notify} onTopicsChanged={refreshTopics} onSaveActionChange={registerNoteSaveAction} requestDialog={requestDialog} onNavigate={href => { void navigateWithGuard(href); }} />;
+  else if (parts[0] === "notes" && parts[1]) page = <NoteEditorPage key={pathname} noteId={parts[1]} topics={topics} notify={notify} onTopicsChanged={refreshTopics} onSaveActionChange={registerNoteSaveAction} requestDialog={requestDialog} onNavigate={href => { void navigateWithGuard(href); }} focusMode={focusMode} onFocusMode={setFocusMode} />;
   else if (parts[0] === "all-notes") page = <NotesPage key="all" topics={topics} pinnedOnly={false} notify={notify} onTopicsChanged={refreshTopics} requestDialog={requestDialog} />;
   else if (parts[0] === "pinned") page = <NotesPage key="pinned" topics={topics} pinnedOnly notify={notify} onTopicsChanged={refreshTopics} requestDialog={requestDialog} />;
   else if (parts[0] === "search") page = <SearchPage topics={topics} notify={notify} />;
