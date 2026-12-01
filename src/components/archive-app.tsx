@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useId, type FormEvent, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { EditorContent, useEditor } from "@tiptap/react";
-import { Extension } from "@tiptap/core";
+import { Extension, type Editor as TiptapEditor } from "@tiptap/core";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
 import ImageExtension from "@tiptap/extension-image";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -157,6 +160,96 @@ function normalizeNoteLinkHref(value: string): string | null {
   }
 }
 
+type TextSearchMatch = { from: number; to: number };
+type TextSearchPluginState = {
+  searchTerm: string;
+  currentIndex: number;
+  matches: TextSearchMatch[];
+  decorations: DecorationSet;
+};
+type TextSearchPluginMeta = { searchTerm?: string; currentIndex?: number };
+
+const textSearchPluginKey = new PluginKey<TextSearchPluginState>("mnemosyneTextSearch");
+
+function findTextSearchMatches(doc: ProseMirrorNode, query: string): TextSearchMatch[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return [];
+
+  const matches: TextSearchMatch[] = [];
+  doc.descendants((block, blockPosition) => {
+    if (!block.isTextblock) return;
+
+    // Search within each text block while preserving offsets across inline marks.
+    // Inline atoms (for example, images and hard breaks) act as boundaries.
+    let blockText = "";
+    block.descendants(child => {
+      if (child.isText) blockText += child.text || "";
+      else if (child.isInline && child.isAtom) blockText += "\uFFFC";
+    });
+
+    const normalizedText = blockText.toLowerCase();
+    let offset = 0;
+    while ((offset = normalizedText.indexOf(needle, offset)) !== -1) {
+      matches.push({
+        from: blockPosition + 1 + offset,
+        to: blockPosition + 1 + offset + needle.length,
+      });
+      offset += Math.max(needle.length, 1);
+    }
+    return false;
+  });
+
+  return matches;
+}
+
+function createTextSearchPluginState(
+  doc: ProseMirrorNode,
+  searchTerm: string,
+  currentIndex: number
+): TextSearchPluginState {
+  const matches = findTextSearchMatches(doc, searchTerm);
+  const selectedIndex = matches.length
+    ? Math.min(Math.max(currentIndex, 0), matches.length - 1)
+    : 0;
+  const decorations = matches.map((match, index) => Decoration.inline(match.from, match.to, {
+    class: index === selectedIndex
+      ? "note-search-match note-search-match-active"
+      : "note-search-match",
+    "data-search-index": String(index),
+  }));
+
+  return {
+    searchTerm,
+    currentIndex: selectedIndex,
+    matches,
+    decorations: DecorationSet.create(doc, decorations),
+  };
+}
+
+const TextSearchExtension = Extension.create({
+  name: "mnemosyneTextSearch",
+  addProseMirrorPlugins() {
+    return [new Plugin<TextSearchPluginState>({
+      key: textSearchPluginKey,
+      state: {
+        init: (_config, state) => createTextSearchPluginState(state.doc, "", 0),
+        apply: (transaction, previous) => {
+          const meta = transaction.getMeta(textSearchPluginKey) as TextSearchPluginMeta | undefined;
+          if (!transaction.docChanged && !meta) return previous;
+          return createTextSearchPluginState(
+            transaction.doc,
+            meta?.searchTerm ?? previous.searchTerm,
+            meta?.currentIndex ?? previous.currentIndex
+          );
+        },
+      },
+      props: {
+        decorations: state => textSearchPluginKey.getState(state)?.decorations ?? DecorationSet.empty,
+      },
+    })];
+  },
+});
+
 function editorExtensions(openLinksOnClick = false) {
   return [
     StarterKit.configure({
@@ -174,8 +267,112 @@ function editorExtensions(openLinksOnClick = false) {
     }),
     ImageExtension.configure({ inline: false, allowBase64: false }),
     Placeholder.configure({ placeholder: "Begin with a thought. Let the connections emerge…" }),
-    DirectionExtension
+    DirectionExtension,
+    TextSearchExtension
   ];
+}
+
+function NoteTextSearch(props: { editor: TiptapEditor | null; revision?: number }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const matches = useMemo(
+    () => props.editor && open ? findTextSearchMatches(props.editor.state.doc, query) : [],
+    [props.editor, open, query, props.revision]
+  );
+
+  const close = useCallback(() => {
+    setOpen(false);
+    setQuery("");
+    setCurrentIndex(0);
+  }, []);
+
+  const openAndFocus = useCallback(() => {
+    setOpen(true);
+    window.requestAnimationFrame(() => inputRef.current?.focus());
+  }, []);
+
+  const moveMatch = useCallback((direction: -1 | 1) => {
+    if (!matches.length) return;
+    setCurrentIndex(index => (index + direction + matches.length) % matches.length);
+  }, [matches.length]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f" && !event.altKey) {
+        event.preventDefault();
+        openAndFocus();
+      } else if (event.key === "Escape" && open) {
+        event.preventDefault();
+        close();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, openAndFocus, close]);
+
+  useEffect(() => {
+    const editor = props.editor;
+    if (!editor || editor.isDestroyed) return;
+    editor.view.dispatch(editor.state.tr.setMeta(textSearchPluginKey, {
+      searchTerm: open ? query : "",
+      currentIndex,
+    }));
+  }, [props.editor, open, query, currentIndex, props.revision]);
+
+  useEffect(() => {
+    if (!open || !matches.length || !props.editor || props.editor.isDestroyed) return;
+    const activeMatch = props.editor.view.dom.querySelector<HTMLElement>(".note-search-match-active");
+    activeMatch?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [props.editor, open, query, currentIndex]);
+
+  return (
+    <div className="note-search-widget">
+      <button
+        type="button"
+        className={"note-search-toggle " + (open ? "active" : "")}
+        title="Find in note (Ctrl+F / ⌘F)"
+        aria-label="Find text in note"
+        aria-expanded={open}
+        onClick={() => open ? close() : openAndFocus()}
+      >
+        <Search size={16} />
+      </button>
+      {open && (
+        <div className="note-search-panel" role="search" aria-label="Find in note content">
+          <input
+            ref={inputRef}
+            type="search"
+            value={query}
+            onChange={event => { setQuery(event.target.value); setCurrentIndex(0); }}
+            onKeyDown={event => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                moveMatch(event.shiftKey ? -1 : 1);
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                close();
+              }
+            }}
+            placeholder="Find in this note…"
+            aria-label="Search note content"
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={200}
+          />
+          <span className="note-search-count" aria-live="polite">
+            {query.trim() ? (matches.length ? `${Math.min(currentIndex + 1, matches.length)} of ${matches.length}` : "No matches") : "Find"}
+          </span>
+          <button type="button" title="Previous match (Shift+Enter)" aria-label="Previous match"
+            disabled={!matches.length} onClick={() => moveMatch(-1)}><ArrowLeft size={15} /></button>
+          <button type="button" title="Next match (Enter)" aria-label="Next match"
+            disabled={!matches.length} onClick={() => moveMatch(1)}><ArrowRight size={15} /></button>
+          <button type="button" title="Close search (Esc)" aria-label="Close search" onClick={close}><X size={15} /></button>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function ActionButton(props: {
@@ -1659,6 +1856,7 @@ function NoteEditorPage(props: { noteId: string | null; topics: Topic[]; notify:
               <button type="button" title="Redo" aria-label="Redo" disabled={creating || !editor?.can().redo()} onClick={() => editor?.chain().focus().redo().run()}><Redo2 size={16} /></button>
             </div>
             <input ref={uploadRef} hidden type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={e => void uploadImage(e.target.files?.[0])} />
+            <NoteTextSearch editor={editor} revision={revision} />
           </div>
           <div className={"editor-canvas " + (rtl ? "rtl-editor" : "")}>
             {!props.noteId && <div className="editor-hint"><ImageIcon size={15} /> Save this note once to enable encrypted image attachments.</div>}
@@ -1768,7 +1966,7 @@ function ReaderPage(props: { noteId: string; onFocusMode: (value: boolean) => vo
   return (
     <div className={"reader-page " + (focus ? "reader-is-focused" : "")}>
       <div className="reader-toolbar"><div className="reader-toolbar-left"><button type="button" className="back-link" onClick={() => router.push("/all-notes")}><ArrowLeft size={15} /> Notes</button><span className="reader-divider" /><span className="reader-context">{note.topicTitle}</span></div>
-        <div className="reader-toolbar-actions"><label className="font-size-control"><Type size={15} /><input type="range" min="16" max="24" value={fontSize} onChange={e => setFontSize(Number(e.target.value))} aria-label="Reading text size" /><span>{fontSize}px</span></label>
+        <div className="reader-toolbar-actions"><NoteTextSearch editor={editor} /><label className="font-size-control"><Type size={15} /><input type="range" min="16" max="24" value={fontSize} onChange={e => setFontSize(Number(e.target.value))} aria-label="Reading text size" /><span>{fontSize}px</span></label>
           <button type="button" className="icon-toolbar-button" title="Toggle focus mode" onClick={toggleFocus}>{focus ? <Maximize2 size={16} /> : <Eye size={16} />}<span>{focus ? "Exit focus" : "Focus mode"}</span></button>
           <button type="button" className="icon-toolbar-button" title="Edit note" onClick={() => router.push("/notes/" + note.id)}><Edit3 size={16} /><span>Edit</span></button>
           <button type="button" className="icon-toolbar-button" title="Export Markdown" onClick={() => saveMarkdown(note.title, note.content)}><Download size={16} /></button>
