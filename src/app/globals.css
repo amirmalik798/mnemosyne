@@ -933,3 +933,111 @@ button:focus-visible, a:focus-visible, summary:focus-visible {
   outline: 0;
   box-shadow: none;
 }
+
+
+/* In-note text search */
+.note-search-widget {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+.note-search-toggle {
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+  color: var(--muted);
+  cursor: pointer;
+}
+.note-search-toggle:hover,
+.note-search-toggle.active {
+  color: var(--lime);
+  border-color: color-mix(in srgb, var(--lime) 42%, var(--line));
+  background: var(--panel-2);
+}
+.note-search-panel {
+  position: absolute;
+  z-index: 90;
+  top: calc(100% + 9px);
+  right: 0;
+  width: min(390px, calc(100vw - 30px));
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+  box-shadow: 0 12px 36px rgba(0,0,0,.22);
+}
+.note-search-panel input {
+  flex: 1 1 auto;
+  min-width: 70px;
+  width: 100%;
+  height: 36px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  outline: 0;
+  background: var(--panel-2);
+  color: var(--ink);
+  font: 12px/1.4 var(--sans);
+}
+.note-search-panel input:focus {
+  border-color: color-mix(in srgb, var(--lime) 45%, var(--line));
+  box-shadow: none;
+}
+.note-search-count {
+  flex: 0 0 auto;
+  min-width: 52px;
+  color: var(--quiet);
+  text-align: center;
+  white-space: nowrap;
+  font: 11px/1.2 var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+.note-search-panel button {
+  flex: 0 0 30px;
+  width: 30px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.note-search-panel button:hover:not(:disabled) {
+  color: var(--lime);
+  background: var(--panel-3);
+}
+.note-search-panel button:disabled {
+  opacity: .35;
+  cursor: not-allowed;
+}
+.tiptap-content .note-search-match {
+  border-radius: 3px;
+  background: #f5df8b;
+  color: #2b260f;
+  box-shadow: 0 0 0 1px rgba(115,87,18,.16);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.tiptap-content .note-search-match-active {
+  background: #ffb65c;
+  color: #2b1807;
+  box-shadow: 0 0 0 2px rgba(201,119,26,.48);
+}
+@media (max-width: 760px) {
+  .note-search-panel {
+    width: min(360px, calc(100vw - 24px));
+  }
+}
