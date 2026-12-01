@@ -1161,18 +1161,24 @@ function TopicPage(props: { topicId: string; topics: Topic[]; onRefreshTopics: (
   };
 
   const deleteTopic = async () => {
-    if (uploading || deleting) return;
-    if (notes.length) { props.notify("Move or delete the active notes before deleting this collection.", "error"); return; }
-    if (topic?.trashedNoteCount) { props.notify("Restore or permanently delete the notes in Trash before deleting this collection.", "error"); return; }
+    if (uploading || deleting || !topic) return;
+    const trashedNoteCount = Number(topic.trashedNoteCount || 0);
+    const activeNoteCount = notes.length;
     const confirmed = await props.requestDialog({
-      kind: "confirm", eyebrow: "Delete collection", title: "Delete this empty collection?",
-      description: "This action cannot be undone.", confirmLabel: "Delete collection", destructive: true,
+      kind: "confirm",
+      eyebrow: "Permanent collection deletion",
+      title: `Delete “${topic.title}”?`,
+      description: `This will permanently delete the collection, all ${activeNoteCount} active note${activeNoteCount === 1 ? "" : "s"}, all ${trashedNoteCount} note${trashedNoteCount === 1 ? "" : "s"} in Trash, and every image attached to those notes. This action cannot be undone.`,
+      confirmLabel: "Delete collection",
+      destructive: true,
     });
     if (confirmed !== true) return;
     setDeleting(true);
     try {
       await apiJson("/api/topics/" + props.topicId, { method: "DELETE" });
-      props.notify("Empty collection deleted."); props.onRefreshTopics(); router.push("/topics");
+      props.notify("Collection and its notes were permanently deleted.");
+      props.onRefreshTopics();
+      router.push("/topics");
     } catch (cause) { props.notify(cause instanceof Error ? cause.message : "Unable to delete collection.", "error"); }
     finally { setDeleting(false); }
   };
@@ -1197,12 +1203,14 @@ function TopicPage(props: { topicId: string; topics: Topic[]; onRefreshTopics: (
             <button type="button" className="button-glass" onClick={() => coverInput.current?.click()} disabled={uploading || deleting}>{uploading ? <Loader2 className="spin" size={15} /> : <Upload size={15} />} {topic.coverUrl ? "Change cover" : "Add cover"}</button>
             {topic.coverUrl && <button type="button" className="button-glass" onClick={removeCover} disabled={uploading || deleting}>Remove cover</button>}
             <button type="button" className="button-glass" onClick={exportImages}><FileArchive size={15} /> Export images</button>
-            {notes.length === 0 && !topic.trashedNoteCount && <button type="button" className="button-glass danger-glass" disabled={uploading || deleting} onClick={deleteTopic}><Trash2 size={15} /> {deleting ? "Deleting…" : "Delete empty collection"}</button>}
+            <button type="button" className="button-glass danger-glass" disabled={uploading || deleting} onClick={deleteTopic}>
+              {deleting ? <Loader2 className="spin" size={15} /> : <Trash2 size={15} />} {deleting ? "Deleting…" : "Delete collection"}
+            </button>
             <input ref={coverInput} hidden type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={e => void uploadCover(e.target.files?.[0])} />
           </div>
         </div>
       </section>
-      {Boolean(topic.trashedNoteCount) && <div className="inline-alert" role="status"><Trash2 size={16} /> This collection has {topic.trashedNoteCount} note{topic.trashedNoteCount === 1 ? "" : "s"} in Trash. Restore or permanently delete {topic.trashedNoteCount === 1 ? "it" : "them"} before deleting the collection. <a href="/trash">Open Trash</a></div>}
+      {Boolean(topic.trashedNoteCount) && <div className="inline-alert" role="status"><Trash2 size={16} /> Deleting this collection will also permanently delete its {topic.trashedNoteCount} note{topic.trashedNoteCount === 1 ? "" : "s"} in Trash and their attached images.</div>}
       <div className="section-heading"><div><div className="eyebrow">In this collection</div><h2>Notes and fragments</h2></div><span className="result-count">{notes.length} items</span></div>
       {notes.length ? <div className="note-list">{notes.map(note => <NoteRow key={note.id} note={{ ...note, topicTitle: topic.title }} topics={props.topics} onRefresh={load} onTopicsChanged={props.onRefreshTopics} notify={props.notify} requestDialog={props.requestDialog} />)}</div>
         : <EmptyState icon={<FileText size={24} />} title="This collection is ready for its first note" description="Start with an observation, a question, a source, or a small idea. You can connect it to other work later." action={<a className="button-primary" href={"/notes/new?topicId=" + topic.id}><Plus size={16} /> Write the first note</a>} />}

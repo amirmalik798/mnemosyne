@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireVaultSession, assertSameOrigin } from "@/lib/auth";
 import { queryAsUser } from "@/lib/db";
 import { decryptText, encryptText } from "@/lib/crypto";
-import { deleteEmptyTopicWithAssets } from "@/lib/storage";
+import { deleteTopicWithAssets } from "@/lib/storage";
 import { apiError, readJsonObject, stringField } from "@/lib/http";
 
 type Context = { params: Promise<{ id: string }> };
@@ -79,7 +79,7 @@ export async function DELETE(request: Request, context: Context) {
     assertSameOrigin(request);
     const session = await requireVaultSession();
     const { id } = await context.params;
-    await deleteEmptyTopicWithAssets(id, session.userId);
+    await deleteTopicWithAssets(id, session.userId);
     return NextResponse.json({ success: true });
   } catch (error) { return apiError(error); }
 }

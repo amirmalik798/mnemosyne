@@ -248,8 +248,10 @@ export async function deleteTrashedNoteWithAssets(noteId: string, userId: string
   await removeLegacyStorageFiles(legacyStorageKeys);
 }
 
-export async function deleteEmptyTopicWithAssets(topicId: string, userId: string): Promise<void> {
+export async function deleteTopicWithAssets(topicId: string, userId: string): Promise<void> {
   const legacyStorageKeys = await withTransaction(userId, async (client) => {
+    // Lock the collection first so new notes cannot be attached while it is
+    // being removed. Lock its notes as well to serialize against edits/moves.
     const topic = await client.query(
       "SELECT id FROM topics WHERE id = $1 FOR UPDATE",
       [topicId],
@@ -257,20 +259,27 @@ export async function deleteEmptyTopicWithAssets(topicId: string, userId: string
     if (!topic.rows[0]) throw new Error("NOT_FOUND");
 
     const notes = await client.query(
-      "SELECT 1 FROM notes WHERE topic_id = $1 LIMIT 1",
+      "SELECT id FROM notes WHERE topic_id = $1 FOR UPDATE",
       [topicId],
     );
-    if (notes.rows.length > 0) throw new Error("CONFLICT");
+    const noteIds = notes.rows.map((row) => String(row.id));
 
+    // Asset ownership is polymorphic rather than a foreign key to notes, so
+    // explicitly delete note images and collection covers before the cascaded
+    // topic deletion. asset_blobs are removed by their FK cascade.
     const assets = await client.query(
-      "DELETE FROM assets WHERE owner_type = 'topic' AND owner_id = $1 RETURNING storage_key",
-      [topicId],
+      `DELETE FROM assets
+       WHERE (owner_type = 'topic' AND owner_id = $1)
+          OR (owner_type = 'note' AND owner_id = ANY($2::uuid[]))
+       RETURNING storage_key`,
+      [topicId, noteIds],
     );
     const deleted = await client.query(
       "DELETE FROM topics WHERE id = $1 RETURNING id",
       [topicId],
     );
     if (!deleted.rows[0]) throw new Error("NOT_FOUND");
+
     return assets.rows.map((row) => row.storage_key as string | null);
   });
   await removeLegacyStorageFiles(legacyStorageKeys);
