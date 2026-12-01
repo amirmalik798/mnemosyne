@@ -1665,14 +1665,14 @@ function NoteEditorPage(props: { noteId: string | null; topics: Topic[]; notify:
       return;
     }
     const textBefore = selection.$from.parent.textBetween(0, selection.$from.parentOffset, "\n", "\uFFFC");
-    const match = /\\/([a-z0-9-]*)$/i.exec(textBefore);
+    const match = /\/([a-z0-9-]*)$/i.exec(textBefore);
     if (!match) {
       closeSlashMenu();
       return;
     }
     const slashStart = textBefore.length - match[0].length;
     const preceding = textBefore.charAt(slashStart - 1);
-    if (preceding && !/\\s/.test(preceding)) {
+    if (preceding && !/\s/.test(preceding)) {
       closeSlashMenu();
       return;
     }
@@ -2093,7 +2093,7 @@ function NoteEditorPage(props: { noteId: string | null; topics: Topic[]; notify:
   slashCommandHandlerRef.current = executeSlashCommand;
 
   const writingPlainText = plainText(editor?.getJSON() || EMPTY_DOC);
-  const writingWordCount = writingPlainText.trim() ? writingPlainText.trim().split(/\\s+/).filter(Boolean).length : 0;
+  const writingWordCount = writingPlainText.trim() ? writingPlainText.trim().split(/\s+/).filter(Boolean).length : 0;
   const writingCharacterCount = writingPlainText.length;
   const readingMinutes = Math.max(1, Math.ceil(writingWordCount / 220));
   const writingOutline = useMemo<WritingOutlineItem[]>(() => {
@@ -2245,7 +2245,7 @@ function NoteEditorPage(props: { noteId: string | null; topics: Topic[]; notify:
           </div>
         </section>
       )}
-      <div className="editor-layout">
+      <div className={"editor-layout" + (companionOpen ? "" : " companion-closed")}>
         <main className="editor-main">
           <div className="editor-context-row">
             <span className="eyebrow">{isNew ? "New manuscript" : "Editing note"}</span>
