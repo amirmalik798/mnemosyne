@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useId, type FormEvent, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { EditorContent, useEditor } from "@tiptap/react";
+import { createPortal } from "react-dom";
 import { Extension, type Editor as TiptapEditor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
@@ -276,27 +277,66 @@ function NoteTextSearch(props: { editor: TiptapEditor | null; revision?: number 
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [panelPosition, setPanelPosition] = useState<{ top: number; left: number; width: number } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
   const matches = useMemo(
     () => props.editor && open ? findTextSearchMatches(props.editor.state.doc, query) : [],
     [props.editor, open, query, props.revision]
   );
 
+  const updatePanelPosition = useCallback(() => {
+    const anchor = toggleRef.current;
+    if (!anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    const viewportPadding = 12;
+    const panelWidth = Math.min(390, Math.max(240, window.innerWidth - viewportPadding * 2));
+    // Align the panel's left edge with the search button. Right alignment made
+    // it spill outside the editor when the toolbar wrapped onto another row.
+    const left = Math.min(
+      Math.max(rect.left, viewportPadding),
+      Math.max(viewportPadding, window.innerWidth - panelWidth - viewportPadding)
+    );
+    const panelHeight = 54;
+    const below = rect.bottom + 8;
+    const top = below + panelHeight <= window.innerHeight - viewportPadding
+      ? below
+      : Math.max(viewportPadding, rect.top - panelHeight - 8);
+    setPanelPosition({ top, left, width: panelWidth });
+  }, []);
+
   const close = useCallback(() => {
     setOpen(false);
     setQuery("");
     setCurrentIndex(0);
+    setPanelPosition(null);
   }, []);
 
   const openAndFocus = useCallback(() => {
     setOpen(true);
-    window.requestAnimationFrame(() => inputRef.current?.focus());
-  }, []);
+    window.requestAnimationFrame(() => {
+      updatePanelPosition();
+      inputRef.current?.focus();
+    });
+  }, [updatePanelPosition]);
 
   const moveMatch = useCallback((direction: -1 | 1) => {
     if (!matches.length) return;
     setCurrentIndex(index => (index + direction + matches.length) % matches.length);
   }, [matches.length]);
+
+  useEffect(() => {
+    if (!open) return;
+    const reposition = () => updatePanelPosition();
+    reposition();
+    window.addEventListener("resize", reposition);
+    // Capture nested scroll containers as well as document scrolling.
+    window.addEventListener("scroll", reposition, true);
+    return () => {
+      window.removeEventListener("resize", reposition);
+      window.removeEventListener("scroll", reposition, true);
+    };
+  }, [open, updatePanelPosition]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -327,9 +367,16 @@ function NoteTextSearch(props: { editor: TiptapEditor | null; revision?: number 
     activeMatch?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [props.editor, open, query, currentIndex]);
 
+  // Portal out of the sticky editor toolbar so backdrop-filter, wrapping and
+  // overflow in the formatting controls cannot clip or misplace the panel.
+  const portalRoot = typeof document !== "undefined"
+    ? document.querySelector(".mnemosyne-app")
+    : null;
+
   return (
     <div className="note-search-widget">
       <button
+        ref={toggleRef}
         type="button"
         className={"note-search-toggle " + (open ? "active" : "")}
         title="Find in note (Ctrl+F / ⌘F)"
@@ -339,8 +386,18 @@ function NoteTextSearch(props: { editor: TiptapEditor | null; revision?: number 
       >
         <Search size={16} />
       </button>
-      {open && (
-        <div className="note-search-panel" role="search" aria-label="Find in note content">
+      {open && panelPosition && portalRoot && createPortal(
+        <div
+          className="note-search-panel"
+          role="search"
+          aria-label="Find in note content"
+          style={{
+            position: "fixed",
+            top: panelPosition.top,
+            left: panelPosition.left,
+            width: panelPosition.width,
+          }}
+        >
           <input
             ref={inputRef}
             type="search"
@@ -369,7 +426,8 @@ function NoteTextSearch(props: { editor: TiptapEditor | null; revision?: number 
           <button type="button" title="Next match (Enter)" aria-label="Next match"
             disabled={!matches.length} onClick={() => moveMatch(1)}><ArrowRight size={15} /></button>
           <button type="button" title="Close search (Esc)" aria-label="Close search" onClick={close}><X size={15} /></button>
-        </div>
+        </div>,
+        portalRoot
       )}
     </div>
   );
