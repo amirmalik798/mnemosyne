@@ -1252,78 +1252,6 @@ function TopicPage(props: { topicId: string; topics: Topic[]; onRefreshTopics: (
     finally { setUploading(false); }
   };
 
-  const writingPlainText = plainText(editor?.getJSON() || EMPTY_DOC);
-  const writingWordCount = writingPlainText.trim() ? writingPlainText.trim().split(/\\s+/).filter(Boolean).length : 0;
-  const writingCharacterCount = writingPlainText.length;
-  const readingMinutes = Math.max(1, Math.ceil(writingWordCount / 220));
-  const writingOutline = useMemo<WritingOutlineItem[]>(() => {
-    if (!editor || editor.isDestroyed) return [];
-    const entries: WritingOutlineItem[] = [];
-    editor.state.doc.descendants((node, pos) => {
-      if (node.type.name === "heading" && node.textContent.trim()) {
-        entries.push({ pos, level: Number(node.attrs.level || 1), title: node.textContent.trim() });
-      }
-    });
-    return entries;
-  }, [editor, revision]);
-
-  useEffect(() => {
-    if (!typewriterMode || !editor || editor.isDestroyed) return;
-    const centerActiveLine = () => {
-      if (!editor.isFocused || !editor.view.dom.contains(document.activeElement)) return;
-      if (typewriterFrameRef.current !== null) window.cancelAnimationFrame(typewriterFrameRef.current);
-      typewriterFrameRef.current = window.requestAnimationFrame(() => {
-        const now = Date.now();
-        if (now - lastTypewriterScrollRef.current < 180) return;
-        try {
-          const rect = editor.view.coordsAtPos(editor.state.selection.from);
-          const center = (rect.top + rect.bottom) / 2;
-          const upper = window.innerHeight * 0.34;
-          const lower = window.innerHeight * 0.66;
-          if (center < upper || center > lower) {
-            lastTypewriterScrollRef.current = now;
-            window.scrollTo({ top: Math.max(0, window.scrollY + center - window.innerHeight * 0.48), behavior: "smooth" });
-          }
-        } catch {
-          // A transient selection position should not interrupt typing.
-        }
-      });
-    };
-    editor.on("selectionUpdate", centerActiveLine);
-    editor.on("focus", centerActiveLine);
-    return () => {
-      editor.off("selectionUpdate", centerActiveLine);
-      editor.off("focus", centerActiveLine);
-      if (typewriterFrameRef.current !== null) window.cancelAnimationFrame(typewriterFrameRef.current);
-    };
-  }, [typewriterMode, editor]);
-
-  const slashCommands = useMemo(() => {
-    const query = (slashMenu?.query || "").trim().toLowerCase();
-    return SLASH_COMMANDS.filter(command =>
-      (command.id !== "image" || Boolean(props.noteId)) &&
-      (!query || (command.label + " " + command.keywords).toLowerCase().includes(query))
-    );
-  }, [slashMenu?.query, props.noteId]);
-  const slashPortalRoot = typeof document !== "undefined" ? document.querySelector(".mnemosyne-app") : null;
-  const slashMenuPortal = slashMenu && slashPortalRoot ? createPortal(
-    <div className="slash-command-menu" role="listbox" aria-label="Insert block" style={{ position: "fixed", top: slashMenu.top, left: slashMenu.left }}>
-      <div className="slash-menu-heading"><span>INSERT BLOCK</span><kbd>↑ ↓</kbd><kbd>ENTER</kbd><kbd>ESC</kbd></div>
-      {slashCommands.length ? slashCommands.map((command, index) => (
-        <button key={command.id} type="button" role="option" aria-selected={slashActiveIndex === index}
-          className={"slash-command-option " + (slashActiveIndex === index ? "active" : "")}
-          onMouseDown={event => event.preventDefault()}
-          onMouseEnter={() => setActiveSlashIndex(index)}
-          onClick={() => executeSlashCommand(command.id)}>
-          <span className="slash-command-icon">{command.icon}</span>
-          <span className="slash-command-copy"><b>{command.label}</b><small>{command.description}</small></span>
-        </button>
-      )) : <div className="slash-menu-empty">No matching blocks. Try another command.</div>}
-      <div className="slash-menu-footer">Type to filter · Use / anywhere in a paragraph</div>
-    </div>,
-    slashPortalRoot
-  ) : null;
-
   const exportImages = async () => {
     try {
       const response = await fetch("/api/topics/" + props.topicId + "/images", { cache: "no-store" });
@@ -2163,6 +2091,79 @@ function NoteEditorPage(props: { noteId: string | null; topics: Topic[]; notify:
     }
   }, [editor, closeSlashMenu, addOrEditLink, props.noteId]);
   slashCommandHandlerRef.current = executeSlashCommand;
+
+  const writingPlainText = plainText(editor?.getJSON() || EMPTY_DOC);
+  const writingWordCount = writingPlainText.trim() ? writingPlainText.trim().split(/\\s+/).filter(Boolean).length : 0;
+  const writingCharacterCount = writingPlainText.length;
+  const readingMinutes = Math.max(1, Math.ceil(writingWordCount / 220));
+  const writingOutline = useMemo<WritingOutlineItem[]>(() => {
+    if (!editor || editor.isDestroyed) return [];
+    const entries: WritingOutlineItem[] = [];
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === "heading" && node.textContent.trim()) {
+        entries.push({ pos, level: Number(node.attrs.level || 1), title: node.textContent.trim() });
+      }
+    });
+    return entries;
+  }, [editor, revision]);
+
+  useEffect(() => {
+    if (!typewriterMode || !editor || editor.isDestroyed) return;
+    const centerActiveLine = () => {
+      if (!editor.isFocused || !editor.view.dom.contains(document.activeElement)) return;
+      if (typewriterFrameRef.current !== null) window.cancelAnimationFrame(typewriterFrameRef.current);
+      typewriterFrameRef.current = window.requestAnimationFrame(() => {
+        const now = Date.now();
+        if (now - lastTypewriterScrollRef.current < 180) return;
+        try {
+          const rect = editor.view.coordsAtPos(editor.state.selection.from);
+          const center = (rect.top + rect.bottom) / 2;
+          const upper = window.innerHeight * 0.34;
+          const lower = window.innerHeight * 0.66;
+          if (center < upper || center > lower) {
+            lastTypewriterScrollRef.current = now;
+            window.scrollTo({ top: Math.max(0, window.scrollY + center - window.innerHeight * 0.48), behavior: "smooth" });
+          }
+        } catch {
+          // A transient selection position should not interrupt typing.
+        }
+      });
+    };
+    editor.on("selectionUpdate", centerActiveLine);
+    editor.on("focus", centerActiveLine);
+    return () => {
+      editor.off("selectionUpdate", centerActiveLine);
+      editor.off("focus", centerActiveLine);
+      if (typewriterFrameRef.current !== null) window.cancelAnimationFrame(typewriterFrameRef.current);
+    };
+  }, [typewriterMode, editor]);
+
+  const slashCommands = useMemo(() => {
+    const query = (slashMenu?.query || "").trim().toLowerCase();
+    return SLASH_COMMANDS.filter(command =>
+      (command.id !== "image" || Boolean(props.noteId)) &&
+      (!query || (command.label + " " + command.keywords).toLowerCase().includes(query))
+    );
+  }, [slashMenu?.query, props.noteId]);
+  const slashPortalRoot = typeof document !== "undefined" ? document.querySelector(".mnemosyne-app") : null;
+  const slashMenuPortal = slashMenu && slashPortalRoot ? createPortal(
+    <div className="slash-command-menu" role="listbox" aria-label="Insert block" style={{ position: "fixed", top: slashMenu.top, left: slashMenu.left }}>
+      <div className="slash-menu-heading"><span>INSERT BLOCK</span><kbd>↑ ↓</kbd><kbd>ENTER</kbd><kbd>ESC</kbd></div>
+      {slashCommands.length ? slashCommands.map((command, index) => (
+        <button key={command.id} type="button" role="option" aria-selected={slashActiveIndex === index}
+          className={"slash-command-option " + (slashActiveIndex === index ? "active" : "")}
+          onMouseDown={event => event.preventDefault()}
+          onMouseEnter={() => setActiveSlashIndex(index)}
+          onClick={() => executeSlashCommand(command.id)}>
+          <span className="slash-command-icon">{command.icon}</span>
+          <span className="slash-command-copy"><b>{command.label}</b><small>{command.description}</small></span>
+        </button>
+      )) : <div className="slash-menu-empty">No matching blocks. Try another command.</div>}
+      <div className="slash-menu-footer">Type to filter · Use / anywhere in a paragraph</div>
+    </div>,
+    slashPortalRoot
+  ) : null;
+
 
   const removeNote = async () => {
     if (!props.noteId || busyUpload || saving.current || saveState === "saving") return;
