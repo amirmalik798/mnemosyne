@@ -2467,8 +2467,13 @@ export default function ArchiveApp() {
   };
 
   if (publicRoute) {
-    if (parts[0] === "verify-email") return <VerificationPage />;
-    return <AuthPage mode={parts[0] === "register" ? "register" : "login"} onAuthenticated={user => { setSession(user); router.replace("/"); }} />;
+    return (
+      <div className={"auth-theme theme-" + theme}>
+        {parts[0] === "verify-email"
+          ? <VerificationPage />
+          : <AuthPage mode={parts[0] === "register" ? "register" : "login"} onAuthenticated={user => { setSession(user); router.replace("/"); }} />}
+      </div>
+    );
   }
   if (checking || (!session && !sessionCheckError)) return <div className="app-boot"><div className="boot-mark"><BookOpen size={23} /></div><span>Opening your archive…</span></div>;
   if (!session) return (
