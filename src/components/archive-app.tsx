@@ -1953,7 +1953,8 @@ function ReaderPage(props: { noteId: string; onFocusMode: (value: boolean) => vo
   useEffect(() => {
     if (!focus) return;
     const handleEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      // Let the in-note search panel consume Escape before leaving focus mode.
+      if (event.key !== "Escape" || event.defaultPrevented) return;
       setFocus(false);
       props.onFocusMode(false);
     };
