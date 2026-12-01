@@ -288,7 +288,7 @@ function editorExtensions(openLinksOnClick = false) {
       },
     }),
     ImageExtension.configure({ inline: false, allowBase64: false }),
-    Placeholder.configure({ placeholder: "Begin with a thought. Let the connections emerge…" }),
+    Placeholder.configure({ placeholder: "Begin with a thought… Type / to shape the page." }),
     DirectionExtension,
     TextSearchExtension
   ];
@@ -1742,6 +1742,7 @@ function NoteEditorPage(props: { noteId: string | null; topics: Topic[]; notify:
         }
         if (event.key === "Escape") {
           event.preventDefault();
+          event.stopPropagation();
           closeSlashMenu();
           return true;
         }
@@ -2572,6 +2573,12 @@ export default function ArchiveApp() {
     event.stopPropagation();
     void navigateWithGuard(destination.pathname + destination.search + destination.hash);
   }, [noteSaveAction?.unsaved, navigateWithGuard]);
+  useEffect(() => {
+    // Focus mode belongs to a single reading or writing session, not to the
+    // next page the user visits.
+    setFocusMode(false);
+  }, [pathname]);
+
   useEffect(() => {
     const currentUrl = pathname + (routeSearch ? "?" + routeSearch : "") + window.location.hash;
     const pendingPop = pendingPopNavigationRef.current;
